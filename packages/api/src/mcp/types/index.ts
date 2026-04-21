@@ -187,7 +187,21 @@ export interface BasicConnectionOptions {
 /** User context for placeholder resolution in MCP connections (non-OAuth and OAuth alike) */
 export interface UserConnectionContext {
   user?: IUser;
+  /** Per-server credential map -- declared under a specific server's `customUserVars`. */
   customUserVars?: Record<string, string>;
+  /**
+   * Shared (cross-server) credential map -- declared under the top-level
+   * `mcpSettings.customUserVars` and filled once per user via the
+   * "Shared MCP Credentials" settings section. Used as a fallback after
+   * `customUserVars` in `processMCPEnv`, so per-server values win on
+   * key collisions while unmatched `{{VAR}}` placeholders still resolve.
+   *
+   * Populated by the caller (typically by reading pluginauths keyed on
+   * `{ userId, pluginKey: Constants.mcp_shared_plugin_key }`). Leaving
+   * this undefined is safe and preserves today's behavior: only per-server
+   * `customUserVars` are consulted.
+   */
+  sharedUserVars?: Record<string, string>;
   requestBody?: RequestBody;
   connectionTimeout?: number;
 }

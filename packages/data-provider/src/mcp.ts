@@ -2,6 +2,20 @@ import { z } from 'zod';
 import { TokenExchangeMethodEnum } from './types/agents';
 import { extractEnvVariable } from './utils';
 
+/**
+ * Shape of `customUserVars` — shared between the per-server declaration
+ * on each MCP server and the top-level `mcpSettings.customUserVars`
+ * pool that spans multiple servers. Both accept the same
+ * `{ [varName]: { title, description } }` map.
+ */
+export const CustomUserVarsSchema = z.record(
+  z.string(),
+  z.object({
+    title: z.string(),
+    description: z.string(),
+  }),
+);
+
 const BaseOptionsSchema = z.object({
   /** Display name for the MCP server - only letters, numbers, and spaces allowed */
   title: z
@@ -92,15 +106,7 @@ const BaseOptionsSchema = z.object({
       custom_header: z.string().optional(),
     })
     .optional(),
-  customUserVars: z
-    .record(
-      z.string(),
-      z.object({
-        title: z.string(),
-        description: z.string(),
-      }),
-    )
-    .optional(),
+  customUserVars: CustomUserVarsSchema.optional(),
 });
 
 export const StdioOptionsSchema = BaseOptionsSchema.extend({

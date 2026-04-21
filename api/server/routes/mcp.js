@@ -746,6 +746,52 @@ router.get('/:serverName/auth-values', requireJwtAuth, checkMCPUsePermissions, a
   }
 });
 
+/**
+ * GET /api/mcp/shared/auth-values
+ *
+ * Returns which shared customUserVars (declared under
+ * `mcpSettings.customUserVars` in librechat.yaml) the calling user has a
+ * stored value for. Analogous to the per-server /:serverName/auth-values
+ * endpoint, but reads the admin-declared SHARED var schema and uses the
+ * distinct `mcp_shared_plugin_key` pluginauths bucket so shared values
+ * never collide with per-server ones.
+ */
+router.get('/shared/auth-values', requireJwtAuth, checkMCPUsePermissions, async (req, res) => {
+  try {
+    const user = req.user;
+    if (!user?.id) {
+      return res.status(401).json({ error: 'User not authenticated' });
+    }
+
+    const appConfig = req.config;
+    const sharedVarsSchema = appConfig?.mcpSettings?.customUserVars ?? {};
+
+    const authValueFlags = {};
+    for (const varName of Object.keys(sharedVarsSchema)) {
+      try {
+        const value = await getUserPluginAuthValue(
+          user.id,
+          varName,
+          false,
+          Constants.mcp_shared_plugin_key,
+        );
+        authValueFlags[varName] = !!(value && value.length > 0);
+      } catch (err) {
+        logger.error(
+          `[MCP Shared Auth Value Flags] Error checking ${varName} for user ${user.id}:`,
+          err,
+        );
+        authValueFlags[varName] = false;
+      }
+    }
+
+    res.json({ success: true, authValueFlags });
+  } catch (error) {
+    logger.error('[MCP Shared Auth Value Flags] Failed to check shared auth value flags', error);
+    res.status(500).json({ error: 'Failed to check shared auth value flags' });
+  }
+});
+
 async function getOAuthHeaders(serverName, userId, configServers) {
   const serverConfig = await getMCPServersRegistry().getServerConfig(
     serverName,

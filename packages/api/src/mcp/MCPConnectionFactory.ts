@@ -195,6 +195,7 @@ export class MCPConnectionFactory {
       dbSourced: basic.dbSourced,
       options: basic.serverConfig,
       customUserVars: options?.customUserVars,
+      sharedUserVars: options?.sharedUserVars,
     });
     this.serverName = basic.serverName;
     this.useSSRFProtection = basic.useSSRFProtection === true;

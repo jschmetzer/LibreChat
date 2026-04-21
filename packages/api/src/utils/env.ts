@@ -198,6 +198,14 @@ function processBodyPlaceholders(value: string, body: RequestBody): string {
  *
  * @param originalValue - The original string value to process
  * @param customUserVars - Optional custom user variables to replace placeholders
+ * @param sharedUserVars - Optional SHARED (global, cross-server) user variables
+ *                         consulted as a fallback after `customUserVars`, enabling
+ *                         a user to configure a credential (e.g. Google OAuth refresh
+ *                         token) once and have it resolve across every MCP server
+ *                         whose header/env/url template references the same `{{VAR}}`.
+ *                         Shadowed by `customUserVars`: if both maps contain the same
+ *                         key, the server-local value wins, preserving per-server
+ *                         override semantics.
  * @param user - Optional user object for replacing user field placeholders
  * @param body - Optional request body object for replacing body field placeholders
  * @param isHeader - Whether this value will be used in an HTTP header (enables encoding)
@@ -206,6 +214,7 @@ function processBodyPlaceholders(value: string, body: RequestBody): string {
 function processSingleValue({
   originalValue,
   customUserVars,
+  sharedUserVars,
   user,
   body = undefined,
   isHeader = false,
@@ -213,6 +222,7 @@ function processSingleValue({
 }: {
   originalValue: string;
   customUserVars?: Record<string, string>;
+  sharedUserVars?: Record<string, string>;
   user?: Partial<IUser>;
   body?: RequestBody;
   isHeader?: boolean;
@@ -237,13 +247,24 @@ function processSingleValue({
     value = extractEnvVariable(value);
   }
 
-  /** Runs for both dbSourced and non-dbSourced — it is the only resolution DB-stored servers get */
-  if (customUserVars) {
-    for (const [varName, varVal] of Object.entries(customUserVars)) {
+  /**
+   * Runs for both dbSourced and non-dbSourced — it is the only resolution
+   * DB-stored servers get. Server-local customUserVars applied FIRST so a
+   * matching placeholder gets replaced immediately; shared vars only fill
+   * any remaining `{{VAR}}` that the server-local map didn't shadow.
+   */
+  const replacePlaceholders = (dict: Record<string, string>) => {
+    for (const [varName, varVal] of Object.entries(dict)) {
       const escapedVarName = varName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const placeholderRegex = new RegExp(`\\{\\{${escapedVarName}\\}\\}`, 'g');
       value = value.replace(placeholderRegex, varVal);
     }
+  };
+  if (customUserVars) {
+    replacePlaceholders(customUserVars);
+  }
+  if (sharedUserVars) {
+    replacePlaceholders(sharedUserVars);
   }
 
   if (dbSourced) {
@@ -269,7 +290,13 @@ function processSingleValue({
  * @param params - Processing parameters
  * @param params.options - The MCP options to process
  * @param params.user - The user object containing all user fields
- * @param params.customUserVars - vars that user set in settings
+ * @param params.customUserVars - vars that user set in settings, scoped to this server
+ * @param params.sharedUserVars - SHARED vars the user set in the global "Shared MCP
+ *                                Credentials" settings section; consulted as a fallback
+ *                                after `customUserVars`. Lets users fill a credential
+ *                                once and have it resolve across every MCP server
+ *                                whose templates reference the same `{{VAR}}`. Shadowed
+ *                                by `customUserVars` on key collisions (per-server wins).
  * @param params.body - the body of the request that is being processed
  * @returns - The processed object with environment variables replaced
  */
@@ -277,11 +304,12 @@ export function processMCPEnv(params: {
   options: Readonly<MCPOptions> & { dbId?: string };
   user?: Partial<IUser>;
   customUserVars?: Record<string, string>;
+  sharedUserVars?: Record<string, string>;
   body?: RequestBody;
   /** When true, only resolve customUserVars — skip env vars, user/OpenID/body placeholders (for DB-stored servers) */
   dbSourced?: boolean;
 }): MCPOptions {
-  const { options, user, customUserVars, body } = params;
+  const { options, user, customUserVars, sharedUserVars, body } = params;
 
   if (options === null || options === undefined) {
     return options;
@@ -333,6 +361,7 @@ export function processMCPEnv(params: {
         dbSourced,
         originalValue,
         customUserVars,
+        sharedUserVars,
       });
     }
     newObj.env = processedEnv;
@@ -342,7 +371,14 @@ export function processMCPEnv(params: {
     const processedArgs: string[] = [];
     for (const originalValue of newObj.args) {
       processedArgs.push(
-        processSingleValue({ originalValue, customUserVars, user, body, dbSourced }),
+        processSingleValue({
+          originalValue,
+          customUserVars,
+          sharedUserVars,
+          user,
+          body,
+          dbSourced,
+        }),
       );
     }
     newObj.args = processedArgs;
@@ -359,6 +395,7 @@ export function processMCPEnv(params: {
         dbSourced,
         originalValue,
         customUserVars,
+        sharedUserVars,
         isHeader: true, // Important: Enable header encoding
       });
     }
@@ -372,6 +409,7 @@ export function processMCPEnv(params: {
       body,
       dbSourced,
       customUserVars,
+      sharedUserVars,
       originalValue: newObj.url,
     });
   }
@@ -389,6 +427,7 @@ export function processMCPEnv(params: {
           dbSourced,
           originalValue,
           customUserVars,
+          sharedUserVars,
         });
       } else {
         processedOAuth[key] = originalValue;

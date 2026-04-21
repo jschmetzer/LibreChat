@@ -7,7 +7,7 @@ import { specsConfigSchema, TSpecsConfig } from './models';
 import { fileConfigSchema } from './file-config';
 import { apiBaseUrl } from './api-endpoints';
 import { FileSources } from './types/files';
-import { MCPServersSchema } from './mcp';
+import { CustomUserVarsSchema, MCPServersSchema } from './mcp';
 
 export const defaultSocialLogins = ['google', 'facebook', 'openid', 'github', 'discord', 'saml'];
 
@@ -1075,6 +1075,15 @@ export const configSchema = z.object({
   mcpSettings: z
     .object({
       allowedDomains: z.array(z.string()).optional(),
+      /**
+       * Shared per-user credential pool. Vars declared here are filled
+       * ONCE per user (via the "Shared MCP Credentials" settings UI)
+       * and resolved from any MCP server's `{{VAR}}` header/env/url
+       * template when the var is not shadowed by a server-local
+       * `customUserVars` entry of the same name. See
+       * {@link CustomUserVarsSchema} for the value shape.
+       */
+      customUserVars: CustomUserVarsSchema.optional(),
     })
     .optional(),
   interface: interfaceSchema,
@@ -1884,6 +1893,15 @@ export enum Constants {
   mcp_delimiter = '_mcp_',
   /** Prefix for MCP plugins */
   mcp_prefix = 'mcp_',
+  /**
+   * Plugin key used for pluginauths rows that store SHARED (cross-server)
+   * customUserVars values. Follows the `sys__<name>__sys` sentinel pattern
+   * used by {@link mcp_all}/{@link mcp_clear}/{@link mcp_server} so it cannot
+   * collide with `${mcp_prefix}<serverName>` for any legal server name
+   * (which would let an admin named server "shared" silently commingle its
+   * per-server pluginauths rows with the shared pool).
+   */
+  mcp_shared_plugin_key = 'sys__mcp_shared__sys',
   /** Unique value to indicate all MCP servers. For backend use only. */
   mcp_all = 'sys__all__sys',
   /** Unique value to indicate clearing MCP servers from UI state. For frontend use only. */

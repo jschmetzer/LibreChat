@@ -2044,4 +2044,118 @@ describe('processMCPEnv', () => {
       }
     });
   });
+
+  describe('sharedUserVars (cross-server pool)', () => {
+    /**
+     * Shared vars should be consulted AFTER per-server customUserVars,
+     * so a server-local value always wins on key collisions. Unmatched
+     * placeholders fall through to the shared pool.
+     */
+    it('resolves a placeholder from sharedUserVars when it is absent from customUserVars', () => {
+      const options: MCPOptions = {
+        type: 'streamable-http',
+        url: 'https://api.example.com',
+        headers: {
+          'X-Cred-Refresh-Token': '{{GOOGLE_REFRESH_TOKEN}}',
+        },
+      };
+      const result = processMCPEnv({
+        options,
+        customUserVars: {},
+        sharedUserVars: { GOOGLE_REFRESH_TOKEN: 'shared-refresh-token' },
+      });
+      if (isStreamableHTTPOptions(result)) {
+        expect(result.headers?.['X-Cred-Refresh-Token']).toBe('shared-refresh-token');
+      } else {
+        throw new Error('Expected streamable-http options');
+      }
+    });
+
+    it('prefers customUserVars over sharedUserVars on key collision', () => {
+      const options: MCPOptions = {
+        type: 'streamable-http',
+        url: 'https://api.example.com',
+        headers: {
+          'X-Cred-Refresh-Token': '{{GOOGLE_REFRESH_TOKEN}}',
+        },
+      };
+      const result = processMCPEnv({
+        options,
+        customUserVars: { GOOGLE_REFRESH_TOKEN: 'per-server-override' },
+        sharedUserVars: { GOOGLE_REFRESH_TOKEN: 'shared-default' },
+      });
+      if (isStreamableHTTPOptions(result)) {
+        expect(result.headers?.['X-Cred-Refresh-Token']).toBe('per-server-override');
+      } else {
+        throw new Error('Expected streamable-http options');
+      }
+    });
+
+    it('applies sharedUserVars across env/args/url/oauth the same way as customUserVars', () => {
+      const shared = { TOKEN: 'shared-token-value' };
+
+      const stdio: MCPOptions = {
+        type: 'stdio',
+        command: 'mcp-server',
+        env: { TOKEN_ENV: '{{TOKEN}}' },
+        args: ['--token', '{{TOKEN}}'],
+      };
+      const stdioResult = processMCPEnv({ options: stdio, sharedUserVars: shared });
+      expect((stdioResult as { env: Record<string, string> }).env.TOKEN_ENV).toBe(
+        'shared-token-value',
+      );
+      expect((stdioResult as { args: string[] }).args).toEqual([
+        '--token',
+        'shared-token-value',
+      ]);
+
+      const http: MCPOptions = {
+        type: 'streamable-http',
+        url: 'https://api.example.com/{{TOKEN}}',
+        headers: { 'X-Tok': '{{TOKEN}}' },
+      };
+      const httpResult = processMCPEnv({ options: http, sharedUserVars: shared });
+      if (isStreamableHTTPOptions(httpResult)) {
+        expect(httpResult.url).toBe('https://api.example.com/shared-token-value');
+        expect(httpResult.headers?.['X-Tok']).toBe('shared-token-value');
+      } else {
+        throw new Error('Expected streamable-http options');
+      }
+    });
+
+    it('leaves the placeholder untouched if neither map contains the key', () => {
+      const options: MCPOptions = {
+        type: 'streamable-http',
+        url: 'https://api.example.com',
+        headers: { 'X-Missing': '{{NOT_DEFINED}}' },
+      };
+      const result = processMCPEnv({
+        options,
+        customUserVars: { OTHER: 'x' },
+        sharedUserVars: { ALSO_OTHER: 'y' },
+      });
+      if (isStreamableHTTPOptions(result)) {
+        expect(result.headers?.['X-Missing']).toBe('{{NOT_DEFINED}}');
+      } else {
+        throw new Error('Expected streamable-http options');
+      }
+    });
+
+    it('works when customUserVars is undefined and only sharedUserVars is passed', () => {
+      const options: MCPOptions = {
+        type: 'streamable-http',
+        url: 'https://api.example.com',
+        headers: { 'X-Shared-Only': '{{ONLY_SHARED}}' },
+      };
+      const result = processMCPEnv({
+        options,
+        sharedUserVars: { ONLY_SHARED: 'shared-value' },
+      });
+      if (isStreamableHTTPOptions(result)) {
+        expect(result.headers?.['X-Shared-Only']).toBe('shared-value');
+      } else {
+        throw new Error('Expected streamable-http options');
+      }
+    });
+  });
 });
